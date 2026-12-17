@@ -74,7 +74,7 @@
   function save() {
     var ps = {};
     list().forEach(function (p) { ps[p.pid] = { pid: p.pid, name: p.name, avatar: p.avatar, score: p.score, streak: p.streak }; });
-    var g = game ? { questions: game.questions, idx: game.idx, phase: game.phase } : null;
+    var g = game ? { gid: game.gid, questions: game.questions, idx: game.idx, phase: game.phase } : null;
     try { sessionStorage.setItem(SAVE_KEY, JSON.stringify({ code: code, players: ps, banned: banned, game: g })); } catch (e) { }
   }
 
@@ -320,7 +320,7 @@
   function startGame() {
     if ($("#s-count")) settings = { count: +$("#s-count").value, secs: +$("#s-secs").value, word: $("#s-word").checked };
     list().forEach(function (p) { p.score = 0; p.streak = 0; p.lastGain = 0; p.lastResult = null; });
-    game = { questions: buildQuestions(settings.count, settings.word), idx: -1, phase: "lobby" };
+    game = { gid: Date.now().toString(36), questions: buildQuestions(settings.count, settings.word), idx: -1, phase: "lobby" };
     nextQuestion();
   }
 
@@ -343,7 +343,7 @@
 
   function qPayload() {
     var q = curQ(), now = Date.now();
-    var m = { t: "q", idx: game.idx, total: game.questions.length, type: q.type, cat: q.cat, text: q.text,
+    var m = { t: "q", gid: game.gid || "", idx: game.idx, total: game.questions.length, type: q.type, cat: q.cat, text: q.text,
       readyMs: Math.max(0, game.readyUntil - now), msLeft: Math.max(0, game.endAt - Math.max(now, game.readyUntil)), secs: q.secs };
     if (q.options) { m.options = q.options; m.colors = q.colors; }
     if (q.type === "estimate") { m.unit = q.unit; }
@@ -717,7 +717,7 @@
     stage.innerHTML = '<div class="home">' + AVATARS.parade(5) + "<p>Re-opening room " + esc(saved.code) + "…</p></div>";
     openRoom(saved.code, 0, function () {
       if (saved.game && saved.game.phase !== "lobby" && saved.game.phase !== "final" && saved.game.questions) {
-        game = { questions: saved.game.questions, idx: saved.game.idx, phase: "standings", answers: {}, words: {} };
+        game = { gid: saved.game.gid, questions: saved.game.questions, idx: saved.game.idx, phase: "standings", answers: {}, words: {} };
         if (game.phase === "standings" && saved.game.phase !== "reveal") game.idx = Math.max(-1, game.idx - 1); // replay interrupted question
         updateJoinChip(); renderStandings();
       } else renderLobby();

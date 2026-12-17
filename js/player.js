@@ -44,7 +44,7 @@
       '<div class="logo" style="font-size:30px"><span class="mark">📈</span>' + esc(C.title) + "</div>" +
       '<form class="card joinform" id="jf" style="width:100%" autocomplete="off">' +
         '<label for="code">Game code</label><input class="field code" id="code" maxlength="4" inputmode="text" autocapitalize="characters" placeholder="ABCD" value="' + esc(code) + '">' +
-        '<label for="nm">Your nickname</label><input class="field" id="nm" maxlength="16" placeholder="e.g. CornStar" value="' + esc(me.name) + '">' +
+        '<label for="nm">Your nickname</label><input class="field" id="nm" maxlength="16" placeholder="e.g. MarketMaven" value="' + esc(me.name) + '">' +
         '<label>Pick your animal</label><div class="avpick" id="avp">' + picks + "</div>" +
         '<div class="avname" id="avn">' + AVATARS.name(me.avatar) + "</div>" +
         '<div class="err-msg" id="err">' + esc(err || "") + "</div>" +
@@ -170,7 +170,7 @@
   }
 
   function renderLobby() {
-    q = null;
+    q = null; word = null;
     show('<div class="center"><div class="bigav sway">' + AVATARS.svg(me.avatar) + "</div>" +
       '<p class="ptitle">You\'re in, ' + esc(me.name) + "!</p>" +
       '<p class="psub">Watch the big screen. The game starts soon.</p>' +
@@ -193,7 +193,8 @@
 
   function renderQuestion(m) {
     q = m;
-    if (m.type === "word" && (!word || word.idx !== m.idx)) word = { idx: m.idx, rows: [], cur: "", pending: false, done: false, solved: false };
+    var wkey = (m.gid || "") + ":" + m.idx;
+    if (m.type === "word" && (!word || word.key !== wkey)) word = { key: wkey, rows: [], cur: "", pending: false, done: false, solved: false };
     var head = '<div class="pill" style="align-self:center">Question ' + (m.idx + 1) + " of " + m.total + "</div>";
     if (m.readyMs > 200) {
       var secs = Math.ceil(m.readyMs / 1000);
@@ -280,7 +281,7 @@
     else if (k === "↵" || k === "Enter") {
       if (word.cur.length !== 5) { var g = $("#wg"); $("#werr").textContent = "Need 5 letters"; g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake"); return; }
       word.pending = true; send({ t: "wguess", idx: q.idx, guess: word.cur });
-      setTimeout(function () { if (word.pending) { word.pending = false; } }, 4000);
+      var w0 = word; setTimeout(function () { if (w0 && w0.pending) w0.pending = false; }, 4000);
     } else if (/^[A-Z]$/i.test(k) && word.cur.length < 5) word.cur += k.toUpperCase();
     $("#werr").textContent = "";
     paintWord();
@@ -342,7 +343,7 @@
   }
 
   function renderFinal(m) {
-    me.score = m.score; setHeader(); q = null;
+    me.score = m.score; setHeader(); q = null; word = null;
     var medal = m.rank === 1 ? "🥇" : m.rank === 2 ? "🥈" : m.rank === 3 ? "🥉" : "🎉";
     show('<div class="center"><div class="bigav bob">' + AVATARS.svg(me.avatar) + "</div>" +
       '<p class="ptitle" style="font-size:40px">' + medal + " #" + m.rank + "</p>" +
