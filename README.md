@@ -1,0 +1,77 @@
+# 📈 Bull Market: classroom business trivia
+
+A Kahoot-style live quiz game. The projector shows the questions, a QR code and a live leaderboard. Students scan the code, pick a nickname and a farm-animal character, and answer on their phones.
+
+**Free to host. No accounts for students. No server to run.**
+
+---
+
+## Put it online (one time, about 5 minutes)
+
+1. **Get a free GitHub account** at <https://github.com> (skip if you already have one).
+2. **Create a repository.** Click **+** (top right) → **New repository**.
+   - Name: `bull-market` (any name works; it becomes part of the link)
+   - Set it to **Public** → **Create repository**
+3. **Upload the files.** On the new repo page, click **"uploading an existing file"**.
+   Unzip `bull-market.zip`, open the `bull-market` folder, select **everything inside it**
+   (`index.html`, `play.html`, and the `css`, `js`, `vendor`, `fonts` folders), and drag it all onto the page.
+   Click **Commit changes**.
+4. **Turn on GitHub Pages.** Go to **Settings** → **Pages**. Under *Build and deployment*, choose
+   **Source: Deploy from a branch**, **Branch: `main`**, folder **`/ (root)`** → **Save**.
+5. Wait 1–2 minutes and refresh. Your game's address appears at the top of that page:
+
+   **`https://YOUR-USERNAME.github.io/bull-market/`**
+
+Bookmark that link on the classroom computer. That's the whole setup.
+
+---
+
+## Running a game in class
+
+1. On the classroom computer, open your link → **Host a game on this screen**. Press **F** for fullscreen.
+2. Students scan the QR code (or go to `…/play.html` and type the 4-letter code).
+3. Players appear in the lobby as they join. **Click a name to remove it** if a nickname isn't appropriate.
+4. Pick the number of questions and the timer, then click **Start game**.
+5. The round ends automatically when everyone has answered (or press **Skip**). Press **Space** (or click **Next**) to move on.
+
+| Key | Action |
+|---|---|
+| **Space / Enter / →** | Start · Skip · Next |
+| **F** | Fullscreen |
+| 🔊 button | Sound on/off |
+
+**Good to know**
+- Keep the host tab open during the game. If it gets refreshed by accident, it reopens the same room and phones reconnect on their own, with scores kept.
+- Students who join late jump right in. Students whose phone sleeps or refreshes rejoin automatically with their score.
+- The QR code and join code stay in the corner of the screen all game.
+- Phones can use school Wi-Fi **or** cellular data.
+
+### Question types
+- **Multiple choice / True-False**: faster correct answers earn more (500–1,000), plus streak bonuses 🔥.
+- **Closest guess** 🎯: type a number; the closer you are, the more points, plus +200 for the closest guess.
+- **Word Market** 🔤: a Wordle-style round with a business clue and 6 tries. The big screen shows everyone's colored grids live (letters stay hidden).
+
+Each game draws randomly from the pool and avoids repeating questions from your recent games.
+
+---
+
+## Customize it
+
+You can edit files right on GitHub: open a file → ✏️ pencil icon → edit → **Commit changes**. The site updates in about a minute.
+
+- **`js/questions.js`**: all questions and Word Market words, with instructions at the top. Add, delete, or reword freely.
+- **`js/config.js`**: game title, default timer lengths, number of questions, blocked nickname words.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "No game found with code…" on phones | Check the code on screen. Make sure the host page is still open. |
+| Phones can't connect at all | Some school networks block peer-to-peer traffic. Try phones on cellular data, or ask IT to allow WebRTC. |
+| Site shows 404 right after setup | GitHub Pages can take a few minutes on the first publish. |
+| A student shows as faded/grey | Their phone disconnected. It rejoins automatically when they reopen the page. |
+
+## How it works (for the curious)
+It's a static website. The host browser is the "server": phones connect directly to it with WebRTC, using the free public PeerJS service to find each other. No data is stored anywhere and nothing is collected. Libraries (PeerJS, a QR generator, canvas-confetti) and the Nunito font are bundled in the repo, so nothing else needs to load.
