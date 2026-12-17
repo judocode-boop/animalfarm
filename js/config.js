@@ -15,9 +15,6 @@ window.GAME_CONFIG = {
   suddenDeathSeconds: 60,     // length of Sudden Death
   suddenDeathFinish: 10,      // net correct answers needed to reach the finish line
 
-  /* Unique prefix so your rooms never collide with other people's games.
-     Changing it is fine; just keep it letters/numbers/dashes. */
-  roomPrefix: "bullmkt-agbiz-",
 
   /* Words blocked from nicknames (lowercase). The host can also tap a name to remove it. */
   blockedWords: ["fuck", "shit", "bitch", "cunt", "dick", "pussy", "nigg", "fag", "slut", "whore", "rape", "cock", "penis", "vagina", "porn", "nazi", "hitler", "retard"]

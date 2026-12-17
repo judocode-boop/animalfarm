@@ -45,7 +45,7 @@ Bookmark that link on the classroom computer. That's the whole setup.
 - Keep the host tab open during the game. If it gets refreshed by accident, it reopens the same room and phones reconnect on their own, with scores kept.
 - Students who join late jump right in. Students whose phone sleeps or refreshes rejoin automatically with their score.
 - The QR code and join code stay in the corner of the screen all game.
-- Phones can use school Wi-Fi **or** cellular data.
+- Phones can use school Wi-Fi, home Wi-Fi, **or** cellular data. Same network as the projector is fine.
 
 ### Question types
 - **Multiple choice / True-False**: faster correct answers earn more (500–1,000), plus streak bonuses 🔥.
@@ -72,9 +72,11 @@ You can edit files right on GitHub: open a file → ✏️ pencil icon → edit 
 | Problem | Fix |
 |---|---|
 | "No game found with code…" on phones | Check the code on screen. Make sure the host page is still open. |
-| Phones can't connect at all | Some school networks block peer-to-peer traffic. Try phones on cellular data, or ask IT to allow WebRTC. |
+| Phones can't connect at all | The network must allow Google's Firebase (`*.firebaseio.com`). Nearly all do; if a school filter blocks it, try cellular data or ask IT to allow it. |
 | Site shows 404 right after setup | GitHub Pages can take a few minutes on the first publish. |
 | A student shows as faded/grey | Their phone disconnected. It rejoins automatically when they reopen the page. |
 
 ## How it works (for the curious)
-It's a static website. The host browser is the "server": phones connect directly to it with WebRTC, using the free public PeerJS service to find each other. No data is stored anywhere and nothing is collected. Libraries (PeerJS, a QR generator, canvas-confetti) and the Nunito font are bundled in the repo, so nothing else needs to load.
+It's a static website. The host browser runs the game. Phones and the host pass small messages through a free Google **Firebase Realtime Database** (project `bull-market-game`), over an ordinary secure web connection, so it works on any network. Players sign in anonymously behind the scenes (no accounts), and the database rules only allow access inside game rooms. Message mailboxes are emptied as they're read; nothing about students is kept. The free Firebase "Spark" plan allows about 100 devices connected at once, plenty for a class.
+
+Firebase settings live in `js/firebase-config.js`. Libraries (Firebase, a QR generator, canvas-confetti) and the Nunito font are bundled in the repo.

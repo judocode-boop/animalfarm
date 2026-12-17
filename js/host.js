@@ -204,31 +204,34 @@
   }
 
   /* ------------------------------------------------------------ networking */
+  var hostId = sessionStorage.getItem("bm-hostid");
+  if (!hostId) { hostId = "h" + Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem("bm-hostid", hostId); }
+  var wentOffline = false;
   function openRoom(c, tries, onReady) {
     code = c; roomReady = false;
-    if (peer) { try { peer.destroy(); } catch (e) { } }
-    peer = new Peer(NET.peerId(code), NET.peerOptions());
+    if (peer) { try { peer.close(); } catch (e) { } }
+    peer = Transport.host(code, { hostId: hostId });
+    var thisRoom = peer;
     peer.on("open", function () {
+      if (thisRoom !== peer) return;
       roomReady = true; updateJoinChip(); save();
       if (onReady) { var f = onReady; onReady = null; f(); }
     });
     peer.on("connection", onConn);
-    peer.on("disconnected", function () {
-      if (peer.destroyed) return;
-      toast("Lost the game server. Reconnecting…", true);
-      setTimeout(function () { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500);
+    peer.on("status", function (st) {
+      if (thisRoom !== peer || !roomReady) return;
+      if (st === "offline") { wentOffline = true; toast("Lost connection to the game server. Reconnecting…", true, 5000); }
+      else if (wentOffline) { wentOffline = false; toast("Reconnected ✓"); }
     });
     peer.on("error", function (err) {
-      console.warn("peer error", err.type, err);
-      if (err.type === "unavailable-id") {
-        // Room id still held (e.g. right after a page refresh). Wait and retry the same code.
-        if (tries < 8) { setTimeout(function () { openRoom(c, tries + 1, onReady); }, 2500); if (tries === 0) toast("Re-opening room " + c + "…"); }
-        else openRoom(newCode(), 0, onReady);
-      } else if (!roomReady && /network|server-error|socket-error|socket-closed/.test(err.type)) {
-        toast("Can't reach the game server yet. Check the internet connection. Retrying…", true, 5000);
-        setTimeout(function () { openRoom(c, tries, onReady); }, 4000);
-      } else if (/network|server-error|socket-error|socket-closed/.test(err.type)) {
-        setTimeout(function () { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 3000);
+      if (thisRoom !== peer) return;
+      console.warn("room error", err);
+      if (err.type === "unavailable-id") openRoom(newCode(), 0, onReady);
+      else if (err.type === "not-configured") {
+        stage.innerHTML = '<div class="home">' + AVATARS.parade(4) + "<h1 style=\"font-size:2.2em\">Game server not set up</h1><p>" + esc(err.message) + "</p></div>";
+      } else {
+        toast("Can't reach the game server. Check the internet connection. Retrying…", true, 5000);
+        setTimeout(function () { if (thisRoom === peer) openRoom(c, (tries || 0) + 1, onReady); }, 4000);
       }
     });
   }

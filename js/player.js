@@ -3,13 +3,13 @@
   "use strict";
   var C = window.GAME_CONFIG, $ = U.$, esc = U.esc;
   var params = new URLSearchParams(location.search);
-  var SKEY = "bm-player-v1";
+  var SKEY = "bm-player-v1" + (params.get("slot") || "");   // "slot" lets tests run several players in one browser
   var sess = {};
   try { sess = JSON.parse(localStorage.getItem(SKEY) || "{}"); } catch (e) { }
   if (!sess.pid) sess.pid = "p" + Math.random().toString(36).slice(2) + Date.now().toString(36);
 
   var code = (params.get("room") || "").toUpperCase().replace(/[^A-Z]/g, "");
-  var peer = null, conn = null, joined = false, kicked = false, lastPong = 0, connecting = false;
+  var conn = null, joined = false, kicked = false, lastPong = 0, connecting = false;
   var retryTimer = null, retryDelay = 1500, joinTimeout = null;
   var me = { name: sess.name || "", avatar: sess.avatar || AVATARS.random(), score: 0 };
   var q = null, openTimer = null, barTimer = null;
@@ -83,37 +83,30 @@
     connecting = true;
     clearTimeout(retryTimer); clearTimeout(joinTimeout);
     try { conn && conn.close(); } catch (e) { }
-    try { peer && peer.destroy(); } catch (e) { }
-    peer = new Peer(NET.peerOptions());
-    var thisPeer = peer;
+    conn = Transport.join(code, sess.pid);
+    var thisConn = conn;
     joinTimeout = setTimeout(function () {
-      if (thisPeer !== peer || (conn && conn.open)) return;
+      if (thisConn !== conn || conn.open) return;
       connecting = false;
-      if (!joined) renderJoin("Couldn't reach game " + code + ". Check the code and your Wi-Fi.");
+      if (!joined) renderJoin("Couldn't reach game " + code + ". Check the code and your internet connection.");
       else scheduleRetry();
     }, 15000);
-    peer.on("open", function () {
-      if (thisPeer !== peer) return;
-      conn = peer.connect(NET.peerId(code), { reliable: true, serialization: "json" });
-      var thisConn = conn;
-      conn.on("open", function () {
-        connecting = false; clearTimeout(joinTimeout); retryDelay = 1500; lastPong = Date.now();
-        thisConn.send({ t: "join", pid: sess.pid, name: me.name, avatar: me.avatar });
-      });
-      conn.on("data", function (m) { if (thisConn === conn) onData(m); });
-      conn.on("close", function () { if (thisConn === conn) lost(); });
-      conn.on("error", function () { if (thisConn === conn) lost(); });
+    conn.on("open", function () {
+      if (thisConn !== conn) return;
+      connecting = false; clearTimeout(joinTimeout); retryDelay = 1500; lastPong = Date.now();
+      thisConn.send({ t: "join", pid: sess.pid, name: me.name, avatar: me.avatar });
     });
-    peer.on("error", function (err) {
-      if (thisPeer !== peer) return;
-      connecting = false;
+    conn.on("data", function (m) { if (thisConn === conn) onData(m); });
+    conn.on("close", function () { if (thisConn === conn) lost(); });
+    conn.on("error", function (err) {
+      if (thisConn !== conn) return;
+      connecting = false; clearTimeout(joinTimeout);
       if (err.type === "peer-unavailable") {
-        clearTimeout(joinTimeout);
         if (!joined) renderJoin("No game found with code " + code + ". Check the big screen.");
         else scheduleRetry(); // host may be refreshing
-      } else scheduleRetry();
+      } else if (err.type === "not-configured") renderJoin("This game isn't connected to its server yet.");
+      else scheduleRetry();
     });
-    peer.on("disconnected", function () { /* signalling dropped; data channel may still be fine */ });
   }
 
   function lost() {

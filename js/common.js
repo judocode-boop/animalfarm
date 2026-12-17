@@ -3,25 +3,10 @@
   var params = new URLSearchParams(location.search);
 
   window.NET = {
-    /* Default: free public PeerJS cloud signalling (no setup needed).
-       For local testing you can add ?peerhost=HOST&peerport=PORT to the URL. */
-    peerOptions: function () {
-      var o = { debug: 1 };
-      if (params.get("peerhost")) {
-        o.host = params.get("peerhost");
-        o.port = Number(params.get("peerport") || 9000);
-        o.path = params.get("peerpath") || "/";
-        o.secure = params.get("peersecure") === "1";
-      }
-      return o;
-    },
-    /* Query params worth carrying from host page to the player link. */
+    /* Query params worth carrying from the host page to the player link (testing only). */
     passThrough: function () {
-      var keep = ["peerhost", "peerport", "peerpath", "peersecure"], out = [];
-      keep.forEach(function (k) { if (params.get(k)) out.push(k + "=" + encodeURIComponent(params.get(k))); });
-      return out.length ? "&" + out.join("&") : "";
-    },
-    peerId: function (code) { return GAME_CONFIG.roomPrefix + String(code).toUpperCase(); }
+      return params.get("transport") ? "&transport=" + encodeURIComponent(params.get("transport")) : "";
+    }
   };
 
   window.U = {
