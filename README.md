@@ -31,7 +31,7 @@ Bookmark that link on the classroom computer. That's the whole setup.
 1. On the classroom computer, open your link → **Host a game on this screen**. Press **F** for fullscreen.
 2. Students scan the QR code (or go to `…/play.html` and type the 4-letter code).
 3. Players appear in the lobby as they join. **Click a name to remove it** if a nickname isn't appropriate.
-4. Pick the number of questions and the timer, then click **Start game**.
+4. Click **Topic** to choose chapters from Kay, Edwards & Duffy's *Farm Management* (pick one, several, or all), or keep the **General business mix**. Then set the number of questions and the timer and click **Start game**. Your topic choice is remembered for next time.
 5. The round ends automatically when everyone has answered (or press **Skip**). Press **Space** (or click **Next**) to move on.
 
 | Key | Action |
@@ -59,7 +59,8 @@ Each game draws randomly from the pool and avoids repeating questions from your 
 
 You can edit files right on GitHub: open a file → ✏️ pencil icon → edit → **Commit changes**. The site updates in about a minute.
 
-- **`js/questions.js`**: all questions and Word Market words, with instructions at the top. Add, delete, or reword freely.
+- **`js/chapters.js`**: the chapter question pools (Ch 1–22, about 10 questions each, plus chapter Word Market words). They're written from each chapter's main topics, so review them and adjust wording to match your lectures.
+- **`js/questions.js`**: the General business mix questions and Word Market words, with instructions at the top. Add, delete, or reword freely.
 - **`js/config.js`**: game title, default timer lengths, number of questions, blocked nickname words.
 
 ---

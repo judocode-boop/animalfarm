@@ -262,3 +262,20 @@ body.player .parade { gap: 6px; }
 body.player .parade .sway { width: 56px; height: 56px; }
 .players.many .pcard { width: 5em; } .players.many .pcard .av { width: 3.1em; height: 3.1em; } .players.many .pcard .nm { font-size: .75em; }
 .players.lots .pcard { width: 4.2em; } .players.lots .pcard .av { width: 2.4em; height: 2.4em; } .players.lots .pcard .nm { font-size: .65em; }
+
+/* topic / chapter picker */
+.topicrow { display: flex; align-items: center; gap: .7em; margin-top: 1em; flex-wrap: wrap; }
+.topicrow .btn { font-size: .9em; padding: .45em 1em; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-ov { position: fixed; inset: 0; background: rgba(20,10,50,.6); display: grid; place-items: center; z-index: 60; padding: 2vh 2vw; }
+.modal { width: min(1100px, 96vw); max-height: 94vh; display: flex; flex-direction: column; padding: 1.1em 1.3em; gap: .8em; font-size: .85em; }
+.modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; }
+.modal-head h2 { margin: 0; font-size: 1.5em; }
+.modal-quick { display: flex; gap: .6em; flex-wrap: wrap; }
+.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); gap: .5em; overflow: auto; }
+.chip { background: var(--soft); color: var(--ink); border-radius: 12px; padding: .55em .8em; text-align: left; border: 2px solid transparent; font-weight: 800; }
+.chip.ch { display: flex; gap: .6em; align-items: center; }
+.chip.ch b { flex: none; width: 1.9em; height: 1.9em; border-radius: 8px; background: #fff; display: grid; place-items: center; }
+.chip.ch span { font-weight: 700; font-size: .92em; line-height: 1.15; }
+.chip.on { border-color: var(--bg2); background: #e6defd; }
+.chip.on b { background: var(--bg2); color: #fff; }
+.modal-foot { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }

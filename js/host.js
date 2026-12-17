@@ -11,8 +11,76 @@
   var game = null;             // {questions, idx, phase, openAt, endAt, readyUntil, answers, words}
   var tickTimer = null;
   var settings = Object.assign({
-    count: C.defaultQuestionCount, secs: C.questionSeconds, word: C.wordRoundOn
+    count: C.defaultQuestionCount, secs: C.questionSeconds, word: C.wordRoundOn, chapters: []
   }, JSON.parse(localStorage.getItem("bm-settings") || "{}"));
+  if (!Array.isArray(settings.chapters)) settings.chapters = [];
+  function saveSettings() { localStorage.setItem("bm-settings", JSON.stringify(settings)); }
+
+  /* ------------------------------------------------------------ chapters */
+  var CH = window.CHAPTERS || [];
+  function sourcePool(chs) {
+    chs = chs || settings.chapters;
+    if (!chs.length || !CH.length) return { qs: QUESTION_POOL, words: WORD_POOL };
+    var qs = [], words = [];
+    CH.forEach(function (c) {
+      if (chs.indexOf(c.n) === -1) return;
+      c.questions.forEach(function (q) { qs.push(Object.assign({}, q, { cat: "Ch " + c.n })); });
+      (c.words || []).forEach(function (w) { words.push(w); });
+    });
+    return { qs: qs, words: words.length ? words : WORD_POOL };
+  }
+  function topicLabel() {
+    var chs = settings.chapters.slice().sort(function (a, b) { return a - b; });
+    if (!chs.length) return "General business mix";
+    if (chs.length === 1) {
+      var c = CH.filter(function (x) { return x.n === chs[0]; })[0];
+      return "Ch " + chs[0] + ": " + (c ? c.title : "");
+    }
+    if (chs.length === CH.length) return "All chapters (1–" + CH.length + ")";
+    var parts = [], start = chs[0], prev = chs[0];
+    for (var i = 1; i <= chs.length; i++) {
+      if (chs[i] === prev + 1) { prev = chs[i]; continue; }
+      parts.push(start === prev ? String(start) : start + "–" + prev);
+      start = prev = chs[i];
+    }
+    return "Ch " + parts.join(", ");
+  }
+
+  function openChapterPicker() {
+    var sel = settings.chapters.slice();
+    var ov = document.createElement("div");
+    ov.className = "modal-ov";
+    var draw = function () {
+      var avail = sourcePool(sel).qs.length;
+      ov.innerHTML = '<div class="card modal pop">' +
+        '<div class="modal-head"><h2>Choose chapters</h2><span class="hint" style="color:var(--muted)">Kay, Edwards &amp; Duffy · <i>Farm Management</i></span></div>' +
+        '<div class="modal-quick"><button class="chip' + (sel.length ? "" : " on") + '" data-q="general">📈 General business mix</button>' +
+        '<button class="chip' + (sel.length === CH.length ? " on" : "") + '" data-q="all">📚 All chapters</button></div>' +
+        '<div class="chips">' + CH.map(function (c) {
+          return '<button class="chip ch' + (sel.indexOf(c.n) >= 0 ? " on" : "") + '" data-n="' + c.n + '"><b>' + c.n + '</b><span>' + esc(c.title) + "</span></button>";
+        }).join("") + "</div>" +
+        '<div class="modal-foot"><span>' + (sel.length ? sel.length + " chapter" + (sel.length > 1 ? "s" : "") + " · " : "") + avail + " questions available</span>" +
+        '<button class="btn" data-q="done">Done ✓</button></div></div>';
+    };
+    draw();
+    ov.onclick = function (e) {
+      if (e.target === ov) return close();
+      var b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.n) {
+        var n = +b.dataset.n, i = sel.indexOf(n);
+        if (i >= 0) sel.splice(i, 1); else sel.push(n);
+      } else if (b.dataset.q === "general") sel = [];
+      else if (b.dataset.q === "all") sel = CH.map(function (c) { return c.n; });
+      else if (b.dataset.q === "done") return close();
+      draw();
+    };
+    function close() {
+      settings.chapters = sel; saveSettings(); ov.remove();
+      var t = $("#topicbtn"); if (t) t.textContent = topicLabel();
+      var a = $("#topicavail"); if (a) a.textContent = sourcePool().qs.length + " questions";
+    }
+    document.body.appendChild(ov);
+  }
 
   /* ------------------------------------------------------------ sound */
   var Sound = {
@@ -82,23 +150,28 @@
   function buildQuestions(count, wordOn) {
     var used = JSON.parse(localStorage.getItem("bm-used") || "[]");
     function key(q) { return q.q; }
+    var src = sourcePool(), POOL = src.qs;
     function pick(type, n) {
-      var all = QUESTION_POOL.filter(function (q) { return q.type === type; });
+      var all = POOL.filter(function (q) { return q.type === type; });
       var fresh = U.shuffle(all.filter(function (q) { return used.indexOf(key(q)) === -1; }));
       var stale = U.shuffle(all.filter(function (q) { return used.indexOf(key(q)) !== -1; }));
       return fresh.concat(stale).slice(0, n);
     }
-    var slots = wordOn && WORD_POOL.length ? count - 1 : count;
+    var slots = Math.min(wordOn && src.words.length ? count - 1 : count, POOL.length);
     var nEst = Math.max(1, Math.round(slots * 0.2)), nTf = Math.round(slots * 0.2);
     var chosen = pick("estimate", nEst).concat(pick("tf", nTf));
     chosen = chosen.concat(pick("mc", slots - chosen.length));
+    if (chosen.length < slots) {   // small chapter pools: top up with whatever is left
+      var rest = U.shuffle(POOL.filter(function (q) { return chosen.indexOf(q) === -1; }));
+      chosen = chosen.concat(rest.slice(0, slots - chosen.length));
+    }
     chosen = U.shuffle(chosen);
     // open with a multiple-choice question: easiest to understand
     var firstMc = chosen.findIndex(function (q) { return q.type === "mc"; });
     if (firstMc > 0) chosen.unshift(chosen.splice(firstMc, 1)[0]);
 
     used = used.concat(chosen.map(key));
-    if (used.length > QUESTION_POOL.length * 0.8) used = chosen.map(key);
+    if (used.length > (QUESTION_POOL.length + CH.reduce(function (a, c) { return a + c.questions.length; }, 0)) * 0.8) used = chosen.map(key);
     localStorage.setItem("bm-used", JSON.stringify(used));
 
     var prepared = chosen.map(function (q) {
@@ -118,10 +191,11 @@
       }
       return o;
     });
-    if (wordOn && WORD_POOL.length) {
+    if (wordOn && src.words.length) {
+      var WP = src.words;
       var usedW = JSON.parse(localStorage.getItem("bm-used-words") || "[]");
-      var wp = U.shuffle(WORD_POOL.filter(function (w) { return usedW.indexOf(w.word) === -1; }));
-      if (!wp.length) { usedW = []; wp = U.shuffle(WORD_POOL); }
+      var wp = U.shuffle(WP.filter(function (w) { return usedW.indexOf(w.word) === -1; }));
+      if (!wp.length) { usedW = usedW.filter(function (x) { return !WP.some(function (w) { return w.word === x; }); }); wp = U.shuffle(WP); }
       var w = wp[0]; usedW.push(w.word); localStorage.setItem("bm-used-words", JSON.stringify(usedW));
       var at = Math.min(prepared.length, Math.max(2, Math.round(count * 0.55)));
       prepared.splice(at, 0, { type: "word", cat: "Word Market", text: "Word Market", clue: w.clue, word: w.word.toUpperCase(), secs: C.wordSeconds });
@@ -262,6 +336,8 @@
           '<div class="players-head"><h2>Players</h2><div class="count" id="pcount">0</div></div>' +
           '<div class="players" id="plist"></div>' +
           '<div class="empty-lobby" id="pempty">' + AVATARS.parade(5) + '<div>Waiting for players to join…</div></div>' +
+          '<div class="topicrow"><span class="hint" style="font-size:.8em;color:rgba(255,255,255,.8)">Topic</span>' +
+            '<button class="btn ghost" id="topicbtn">' + esc(topicLabel()) + '</button><span class="hint" id="topicavail">' + sourcePool().qs.length + ' questions</span></div>' +
           '<div class="settings">' +
             '<label>Questions <select id="s-count">' + [5, 8, 10, 12, 15, 20, 25].map(function (n) {
               return '<option' + (n == settings.count ? " selected" : "") + ">" + n + "</option>"; }).join("") + "</select></label>" +
@@ -275,10 +351,11 @@
       "</div>";
     ["s-count", "s-secs", "s-word"].forEach(function (id) {
       $("#" + id).addEventListener("change", function () {
-        settings = { count: +$("#s-count").value, secs: +$("#s-secs").value, word: $("#s-word").checked };
-        localStorage.setItem("bm-settings", JSON.stringify(settings));
+        settings.count = +$("#s-count").value; settings.secs = +$("#s-secs").value; settings.word = $("#s-word").checked;
+        saveSettings();
       });
     });
+    $("#topicbtn").onclick = openChapterPicker;
     $("#primary").onclick = startGame;
     broadcast({ t: "lobby" });
     refreshPlayersUI(); save();
@@ -318,7 +395,7 @@
 
   /* ------------------------------------------------------------ GAME FLOW */
   function startGame() {
-    if ($("#s-count")) settings = { count: +$("#s-count").value, secs: +$("#s-secs").value, word: $("#s-word").checked };
+    if ($("#s-count")) { settings.count = +$("#s-count").value; settings.secs = +$("#s-secs").value; settings.word = $("#s-word").checked; saveSettings(); }
     list().forEach(function (p) { p.score = 0; p.streak = 0; p.lastGain = 0; p.lastResult = null; });
     game = { gid: Date.now().toString(36), questions: buildQuestions(settings.count, settings.word), idx: -1, phase: "lobby" };
     nextQuestion();
@@ -734,7 +811,7 @@
     var fs = function () { if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); else document.exitFullscreen(); };
     $("#fs").onclick = fs;
     document.addEventListener("keydown", function (e) {
-      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.querySelector(".modal-ov")) return;
       if (e.key === " " || e.key === "Enter" || e.key === "ArrowRight") {
         var b = $("#primary"); if (b && !b.disabled) { e.preventDefault(); b.click(); }
       } else if (e.key === "f" || e.key === "F") fs();
