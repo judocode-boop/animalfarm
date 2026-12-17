@@ -123,6 +123,7 @@
       var a = A[k] || A.cow;
       return '<svg class="avatar ' + (extraClass || "") + '" viewBox="0 0 100 100" aria-label="' + a.name + '" role="img">' + a.svg + "</svg>";
     },
+    inner: function (k) { return (A[k] || A.cow).svg; },
     random: function () { return KEYS[Math.floor(Math.random() * KEYS.length)]; },
     /* A row of swaying animals for idle/waiting screens. */
     parade: function (n, keys) {

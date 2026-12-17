@@ -26,7 +26,7 @@
     h.innerHTML = '<div class="me"><span class="av">' + AVATARS.svg(me.avatar) + "</span>" + esc(me.name) + '</div><div class="score">' + me.score.toLocaleString() + " pts</div>";
   }
   function show(html) { clearTimers(); screen.innerHTML = html; }
-  function clearTimers() { clearTimeout(openTimer); clearInterval(barTimer); }
+  function clearTimers() { clearTimeout(openTimer); clearInterval(barTimer); if (typeof sd !== "undefined") clearInterval(sd.ticker); }
   function banner(msg) {
     var b = $("#banner");
     if (!msg) { b.classList.add("hidden"); return; }
@@ -160,7 +160,12 @@
         renderJoin(m.reason); break;
       case "lobby": renderLobby(); break;
       case "q": renderQuestion(m); break;
-      case "locked": if (!q || q.type !== "word") renderLocked(); break;
+      case "locked": onLocked(m); break;
+      case "hurry": hurry(m); break;
+      case "sdintro": sdIntro(m); break;
+      case "sdq": sdQuestion(m); break;
+      case "sdr": sdResult(m); break;
+      case "sddone": sdDone(m); break;
       case "wres": wordResult(m); break;
       case "wstate": wordRestore(m); break;
       case "result": renderResult(m); break;
@@ -212,14 +217,16 @@
     var total = m.secs * 1000;
     if (m.type === "mc" || m.type === "tf") {
       show(head + '<div class="card pq">' + esc(m.text) + '</div><div class="ptimer"><i id="ptb" style="width:' + (m.msLeft / total * 100) + '%"></i></div>' +
-        '<div class="pbtns' + (m.options.length === 2 ? " tf" : "") + '">' + m.options.map(function (o, i) {
+        '<div class="pstatus" id="pstat"></div>' +
+        '<div class="pbtns' + (m.options.length === 2 ? " tf" : "") + '" id="pbtns">' + m.options.map(function (o, i) {
           return '<button class="c-' + m.colors[i] + '" data-i="' + i + '"><span class="shape">' + U.SHAPES[i] + "</span>" + esc(o) + "</button>";
         }).join("") + "</div>");
       Array.prototype.forEach.call(document.querySelectorAll(".pbtns button"), function (b) {
         b.onclick = function () {
+          if (b.classList.contains("picked")) return;
           vibrate(30);
           send({ t: "answer", idx: m.idx, choice: +b.dataset.i });
-          renderLocked(m.options[+b.dataset.i], m.colors[+b.dataset.i]);
+          markPicked(+b.dataset.i);
         };
       });
       timerBar(m.msLeft, total);
@@ -229,7 +236,7 @@
         '<form id="ef" class="center" style="justify-content:flex-start;gap:14px"><p class="psub">🎯 Closest guess wins. Type a number:</p>' +
         '<div class="estin">' + (m.unit === "$" ? '<span class="unit">$</span>' : "") + '<input class="field" id="ev" inputmode="decimal" autocomplete="off" placeholder="?">' +
         (m.unit && m.unit !== "$" ? '<span class="unit">' + esc(unitLabel) + "</span>" : "") + "</div>" +
-        '<div class="err-msg" id="err"></div><button class="btn big" type="submit">Lock it in 🔒</button></form>');
+        '<div class="err-msg" id="err"></div><button class="btn big" type="submit" id="esub">Lock it in 🔒</button><div class="pstatus" id="pstat"></div></form>');
       var inp = $("#ev");
       inp.addEventListener("input", function () {
         var raw = inp.value.replace(/[^0-9.]/g, "");
@@ -243,13 +250,37 @@
         var v = inp.value.replace(/,/g, "");
         if (v === "" || isNaN(Number(v))) { $("#err").textContent = "Enter a number."; return; }
         send({ t: "answer", idx: m.idx, value: Number(v) });
-        renderLocked(U.fmtNum(Number(v), { unit: m.unit }));
+        markEstimate(Number(v));
       };
       timerBar(m.msLeft, total);
     } else if (m.type === "word") {
       renderWord(m);
       timerBar(m.msLeft, total);
     }
+  }
+
+  function markPicked(i) {
+    var box = $("#pbtns"); if (!box) return;
+    Array.prototype.forEach.call(box.children, function (b) {
+      var on = +b.dataset.i === i;
+      b.classList.toggle("picked", on); b.classList.toggle("unpicked", !on);
+    });
+    var st = $("#pstat"); if (st) st.innerHTML = "🔒 Locked in. <b>Tap another answer to switch</b> while time's left.";
+  }
+  function markEstimate(v) {
+    var st = $("#pstat"); if (!st || !q) return;
+    st.innerHTML = "🔒 Locked in: <b>" + esc(U.fmtNum(v, { unit: q.unit })) + "</b><br>Type a new number to change it while time's left.";
+    var b = $("#esub"); if (b) b.textContent = "Update guess ✏️";
+  }
+  function hurry(m) {
+    if (!q || m.idx !== q.idx) return;
+    clearInterval(barTimer); timerBar(m.msLeft, q.secs * 1000);
+    var st = $("#pstat");
+    if (st) st.innerHTML = "⏱ Everyone's in! <b>" + Math.round(m.msLeft / 1000) + " seconds</b> to switch.";
+  }
+  function onLocked(m) {
+    if (m.choice != null && $("#pbtns")) markPicked(m.choice);
+    else if (m.value != null && $("#ev")) { $("#ev").value = Number(m.value).toLocaleString("en-US"); markEstimate(m.value); }
   }
 
   function renderLocked(choice, color) {
@@ -321,12 +352,72 @@
   }
   function wordRestore(m) { if (!word) return; word.rows = m.rows || []; word.done = m.done; word.solved = m.solved; word.cur = ""; paintWord(); }
 
+
+  /* ------------------------------------------------------------ SUDDEN DEATH */
+  var sd = { end: 0, progress: 0, finish: 10, cur: null, busy: false, ticker: null };
+  function sdTrack() {
+    var pct = Math.min(100, sd.progress / sd.finish * 100);
+    return '<div class="sdtrack"><div class="sdcut" style="width:' + pct + '%"></div><span class="sdme" style="left:' + pct + '%">🚜</span><span class="sdflag">🏁</span></div>' +
+      '<div class="sdmeta"><span>' + sd.progress + " / " + sd.finish + ' to the finish</span><span id="sdt"></span></div>';
+  }
+  function sdClock() {
+    clearInterval(sd.ticker);
+    sd.ticker = setInterval(function () {
+      var el = $("#sdt"); if (!el) return;
+      var left = Math.max(0, Math.ceil((sd.end - Date.now()) / 1000));
+      el.textContent = "⏱ " + left + "s";
+      if (left <= 0) clearInterval(sd.ticker);
+    }, 250);
+  }
+  function sdIntro(m) {
+    q = null; word = null;
+    sd.finish = m.finish; sd.progress = 0;
+    show('<div class="center sdintro"><div class="sdskull pop">💀</div><p class="ptitle" style="font-size:34px">SUDDEN DEATH</p>' +
+      '<p class="psub">' + m.secs + " seconds. Answer as many as you can!<br>✅ Right = drive forward · ❌ Wrong = sputter back</p>" +
+      '<p class="ptitle" id="sdc"></p>' + AVATARS.parade(4) + "</div>");
+    var t0 = Date.now();
+    barTimer = setInterval(function () {
+      var s = Math.ceil((m.ms - (Date.now() - t0)) / 1000), el = $("#sdc");
+      if (el) el.textContent = s > 0 ? "Starting in " + s + "…" : "GO!";
+    }, 200);
+  }
+  function sdQuestion(m) {
+    q = null; sd.cur = m; sd.busy = false; sd.progress = m.progress; sd.finish = m.finish; sd.end = Date.now() + m.msLeft;
+    show(sdTrack() +
+      '<div class="card pq">' + esc(m.text) + "</div>" +
+      '<div class="pbtns' + (m.options.length === 2 ? " tf" : "") + '" id="pbtns">' + m.options.map(function (o, i) {
+        return '<button class="c-' + m.colors[i] + '" data-i="' + i + '"><span class="shape">' + U.SHAPES[i] + "</span>" + esc(o) + "</button>";
+      }).join("") + '</div><div class="sdflash hidden" id="sdflash"></div>');
+    sdClock();
+    Array.prototype.forEach.call(document.querySelectorAll("#pbtns button"), function (b) {
+      b.onclick = function () {
+        if (sd.busy) return; sd.busy = true;
+        b.classList.add("picked");
+        send({ t: "sda", id: m.id, choice: +b.dataset.i });
+      };
+    });
+  }
+  function sdResult(m) {
+    sd.progress = m.progress;
+    var f = $("#sdflash"); if (!f) return;
+    f.className = "sdflash " + (m.ok ? "ok" : "no");
+    f.innerHTML = m.ok ? "✅ Forward!<br><small>+1 row</small>" : "💨 Sputter!<br><small>Back 1 row · Answer: " + esc(m.correctText || "") + "</small>";
+    vibrate(m.ok ? 30 : [80, 40, 80]);
+  }
+  function sdDone(m) {
+    clearInterval(sd.ticker);
+    show('<div class="center"><div class="bigav bob">' + AVATARS.svg(me.avatar) + '</div><p class="ptitle" style="font-size:34px">🏁 You finished #' + m.place + "!</p>" +
+      '<p class="rankline">Finish bonus +' + (m.bonus || 0) + '</p><p class="psub">Watch the big screen while the others race in…</p>' + AVATARS.parade(4) + "</div>");
+    if (m.place <= 3 && window.confetti) confetti({ particleCount: 100, spread: 70, origin: { y: 0.7 } });
+  }
+
   /* ------------------------------------------------------------ RESULTS */
   function renderResult(m) {
     me.score = m.score; setHeader();
     var titles = { good: ["Correct!", "Nailed it!", "Money!", "Bullseye!", "Cha-ching!"], bad: ["Not quite", "Missed it", "Ouch!", "Next one!"], meh: ["Close-ish!", "In the ballpark"], none: ["Time's up!"] };
     if (m.type === "estimate" && m.grade === "good") titles.good = ["Great guess!", "So close!", "Sharp eye!"];
     if (m.type === "word" && m.grade === "good") titles.good = ["Word cracked!", "Solved!"];
+    if (m.type === "sd") { titles.good = [m.place ? "🏁 Finished #" + m.place + "!" : "Good harvest!"]; titles.bad = ["Rough field!"]; titles.none = ["Sudden Death over"]; }
     var list = titles[m.grade] || titles.none, title = list[Math.floor(Math.random() * list.length)];
     var cls = m.grade === "good" ? "good" : m.grade === "meh" ? "meh" : "bad";
     vibrate(m.grade === "good" ? [30, 50, 30] : 120);
@@ -334,12 +425,12 @@
       '<div class="result ' + cls + ' pop" style="width:100%">' +
         '<div class="bigav ' + (m.grade === "good" ? "bob" : "sway") + '" style="width:96px;height:96px">' + AVATARS.svg(me.avatar) + "</div>" +
         '<div class="r-title">' + title + "</div>" +
-        '<div class="r-pts">+' + (m.pts || 0).toLocaleString() + " pts</div>" +
+        '<div class="r-pts">' + ((m.pts || 0) >= 0 ? "+" : "") + (m.pts || 0).toLocaleString() + " pts</div>" +
         (m.note ? "<div>" + esc(m.note) + "</div>" : "") +
-        (m.grade !== "good" || m.type === "estimate" ? '<div style="font-weight:600">Answer: <b>' + esc(m.correctText) + "</b>" + (m.yours && m.type === "estimate" ? "<br>You said: " + esc(m.yours) : "") + "</div>" : "") +
+        (m.type !== "sd" && (m.grade !== "good" || m.type === "estimate") ? '<div style="font-weight:600">Answer: <b>' + esc(m.correctText) + "</b>" + (m.yours && m.type === "estimate" ? "<br>You said: " + esc(m.yours) : "") + "</div>" : "") +
       "</div>" +
       '<p class="rankline">You\'re #' + m.rank + " of " + m.of + (m.streak >= 2 ? " · 🔥 " + m.streak + " streak" : "") + "</p>" +
-      '<p class="psub">' + (m.last ? "Final results coming up…" : "Next question soon. Eyes on the big screen!") + "</p></div>");
+      '<p class="psub">' + (m.last ? (m.sdNext ? "💀 SUDDEN DEATH is next. Get ready!" : "Final results coming up…") : "Next question soon. Eyes on the big screen!") + "</p></div>");
   }
 
   function renderFinal(m) {

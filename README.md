@@ -32,7 +32,8 @@ Bookmark that link on the classroom computer. That's the whole setup.
 2. Students scan the QR code (or go to `…/play.html` and type the 4-letter code).
 3. Players appear in the lobby as they join. **Click a name to remove it** if a nickname isn't appropriate.
 4. Click **Topic** to choose chapters from Kay, Edwards & Duffy's *Farm Management* (pick one, several, or all), or keep the **General business mix**. Then set the number of questions and the timer and click **Start game**. Your topic choice is remembered for next time.
-5. The round ends automatically when everyone has answered (or press **Skip**). Press **Space** (or click **Next**) to move on.
+5. Students can **switch their answer** any time before the clock runs out. Only their final answer counts, and the speed bonus is based on when they locked in that final answer. When everyone has answered, the clock drops to 5 seconds as a last chance to switch (or press **Skip**). Press **Space** (or click **Next**) to move on.
+6. **💀 Sudden Death finale (optional):** tick the box in the lobby. After the last question, every student gets 60 seconds of rapid-fire general trivia on their phone. On the big screen each player is a combine harvesting a field. A right answer drives it forward one row. A wrong answer makes it sputter smoke, drops it back a row, and costs a short pause. First to the 🏁 gets +500 (2nd +300, 3rd +200, any other finisher +100), and everyone earns 100 points per row reached.
 
 | Key | Action |
 |---|---|
@@ -61,7 +62,8 @@ You can edit files right on GitHub: open a file → ✏️ pencil icon → edit 
 
 - **`js/chapters.js`**: the chapter question pools (Ch 1–22, about 10 questions each, plus chapter Word Market words). They're written from each chapter's main topics, so review them and adjust wording to match your lectures.
 - **`js/questions.js`**: the General business mix questions and Word Market words, with instructions at the top. Add, delete, or reword freely.
-- **`js/config.js`**: game title, default timer lengths, number of questions, blocked nickname words.
+- **`SUDDEN_DEATH_POOL`** (bottom of `js/questions.js`): the quick trivia used in Sudden Death.
+- **`js/config.js`**: game title, default timer lengths, number of questions, Sudden Death length and finish line (10 rows by default), blocked nickname words.
 
 ---
 

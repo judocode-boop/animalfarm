@@ -11,7 +11,7 @@
   var game = null;             // {questions, idx, phase, openAt, endAt, readyUntil, answers, words}
   var tickTimer = null;
   var settings = Object.assign({
-    count: C.defaultQuestionCount, secs: C.questionSeconds, word: C.wordRoundOn, chapters: []
+    count: C.defaultQuestionCount, secs: C.questionSeconds, word: C.wordRoundOn, chapters: [], sd: C.suddenDeathOn
   }, JSON.parse(localStorage.getItem("bm-settings") || "{}"));
   if (!Array.isArray(settings.chapters)) settings.chapters = [];
   function saveSettings() { localStorage.setItem("bm-settings", JSON.stringify(settings)); }
@@ -254,6 +254,7 @@
     if (m.t === "ping") send(p, { t: "pong" });
     else if (m.t === "answer") handleAnswer(p, m);
     else if (m.t === "wguess") handleWordGuess(p, m);
+    else if (m.t === "sda") sdAnswer(p, m);
   }
 
   function handleJoin(conn, m) {
@@ -289,12 +290,15 @@
     if (!game || game.phase === "lobby") return send(p, { t: "lobby" });
     if (game.phase === "ready" || game.phase === "question") {
       send(p, qPayload());
-      if (game.answers[p.pid]) send(p, { t: "locked" });
+      var a0 = game.answers[p.pid];
+      if (a0) send(p, { t: "locked", choice: a0.choice, value: a0.value });
       var w = game.words && game.words[p.pid];
       if (w) send(p, { t: "wstate", rows: w.rows, done: w.done, solved: w.solved });
       return;
     }
-    if (game.phase === "reveal" && p.lastResult && p.lastResult.idx === game.idx) return send(p, p.lastResult);
+    if (game.phase === "sdintro") return send(p, { t: "sdintro", ms: Math.max(0, game.sd.startAt - Date.now()), secs: SD_SECS, finish: SD_FINISH });
+    if (game.phase === "sd") { var sp = sdEnsure(p); if (sp.done) send(p, { t: "sddone", place: sp.place }); else { sp.cur = null; sdNextQ(p); } renderSDField(); return; }
+    if ((game.phase === "reveal" || game.phase === "sdreveal") && p.lastResult) return send(p, p.lastResult);
     if (game.phase === "final") return send(p, finalMsg(p));
     send(p, { t: "wait", score: p.score, rank: rankOf(p.pid), of: list().length });
   }
@@ -344,14 +348,15 @@
             '<label>Seconds per question <select id="s-secs">' + [10, 15, 20, 30, 45].map(function (n) {
               return '<option' + (n == settings.secs ? " selected" : "") + ">" + n + "</option>"; }).join("") + "</select></label>" +
             '<label><input type="checkbox" id="s-word"' + (settings.word ? " checked" : "") + "> Word Market round</label>" +
+            '<label><input type="checkbox" id="s-sd"' + (settings.sd ? " checked" : "") + "> 💀 Sudden Death finale</label>" +
           "</div>" +
           '<div class="lobby-actions"><button class="btn big" id="primary" disabled>Start game ▶</button>' +
           '<span class="hint">Tap a name to remove it · Space = next · F = fullscreen</span></div>' +
         "</div>" +
       "</div>";
-    ["s-count", "s-secs", "s-word"].forEach(function (id) {
+    ["s-count", "s-secs", "s-word", "s-sd"].forEach(function (id) {
       $("#" + id).addEventListener("change", function () {
-        settings.count = +$("#s-count").value; settings.secs = +$("#s-secs").value; settings.word = $("#s-word").checked;
+        settings.count = +$("#s-count").value; settings.secs = +$("#s-secs").value; settings.word = $("#s-word").checked; settings.sd = $("#s-sd").checked;
         saveSettings();
       });
     });
@@ -386,6 +391,8 @@
       $("#pcount").textContent = ps.length;
       $("#pempty").classList.toggle("hidden", ps.length > 0);
       $("#primary").disabled = ps.length === 0;
+    } else if (game && (game.phase === "sd" || game.phase === "sdintro")) {
+      renderSDField();
     } else if (game && (game.phase === "question" || game.phase === "ready")) {
       updateAnsweredCount(); renderLB({ answered: true });
     } else if (side) {
@@ -395,16 +402,16 @@
 
   /* ------------------------------------------------------------ GAME FLOW */
   function startGame() {
-    if ($("#s-count")) { settings.count = +$("#s-count").value; settings.secs = +$("#s-secs").value; settings.word = $("#s-word").checked; saveSettings(); }
+    if ($("#s-count")) { settings.count = +$("#s-count").value; settings.secs = +$("#s-secs").value; settings.word = $("#s-word").checked; settings.sd = $("#s-sd").checked; saveSettings(); }
     list().forEach(function (p) { p.score = 0; p.streak = 0; p.lastGain = 0; p.lastResult = null; });
-    game = { gid: Date.now().toString(36), questions: buildQuestions(settings.count, settings.word), idx: -1, phase: "lobby" };
+    game = { gid: Date.now().toString(36), questions: buildQuestions(settings.count, settings.word), idx: -1, phase: "lobby", sdOn: !!settings.sd };
     nextQuestion();
   }
 
   function nextQuestion() {
     if (game.idx + 1 >= game.questions.length) return showFinal();
     game.idx++;
-    game.answers = {}; game.words = {};
+    game.answers = {}; game.words = {}; game.hurried = false;
     list().forEach(function (p) { p.lastGain = 0; });
     var q = curQ();
     game.phase = "ready";
@@ -483,7 +490,7 @@
   function timerHtml() {
     return '<div class="timerbox"><div class="ring" id="ring"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="45"/>' +
       '<circle class="bar" cx="50" cy="50" r="45" stroke-dasharray="283" stroke-dashoffset="0"/></svg><div class="num">' + curQ().secs + "</div></div>" +
-      '<div class="answered"><b id="acount">0</b>answered</div><button class="btn ghost" id="primary">Skip ⏭</button></div>';
+      '<div class="answered"><b id="acount">0</b>answered</div><div class="hurry hidden" id="hurry">Everyone\'s in!<br>Last chance to switch</div><button class="btn ghost" id="primary">Skip ⏭</button></div>';
   }
 
   function renderQuestionOpen() {
@@ -520,11 +527,19 @@
     var done = on.every(function (p) {
       return q.type === "word" ? (game.words[p.pid] && game.words[p.pid].done) : !!game.answers[p.pid];
     });
-    if (done) setTimeout(function () { if (game.phase === "question") endQuestion(); }, 900);
+    if (!done) return;
+    if (q.type === "word") { setTimeout(function () { if (game.phase === "question") endQuestion(); }, 900); return; }
+    var grace = 5000, left = game.endAt - Date.now();
+    if (left > grace + 500 && !game.hurried) {
+      game.hurried = true; game.endAt = Date.now() + grace;
+      broadcast({ t: "hurry", idx: game.idx, msLeft: grace });
+      var h = $("#hurry"); if (h) h.classList.remove("hidden");
+    }
   }
 
   function handleAnswer(p, m) {
-    if (game.phase !== "question" || m.idx !== game.idx || game.answers[p.pid]) return;
+    if (game.phase !== "question" || m.idx !== game.idx) return;
+    var prev = game.answers[p.pid];
     var q = curQ(), a = { t: Date.now() - game.openAt };
     if (q.type === "mc" || q.type === "tf") {
       var c = Number(m.choice); if (!(c >= 0 && c < q.options.length)) return;
@@ -533,10 +548,12 @@
       var v = Number(String(m.value).replace(/[^0-9.\-]/g, "")); if (!isFinite(v)) return;
       a.value = v;
     } else return;
+    if (prev && prev.choice === a.choice && prev.value === a.value) return;
+    a.changes = prev ? (prev.changes || 0) + 1 : 0;
     game.answers[p.pid] = a;
-    send(p, { t: "locked" });
+    send(p, { t: "locked", choice: a.choice, value: a.value });
     updateAnsweredCount(); renderLB({ answered: true });
-    maybeAllDone();
+    if (!prev) maybeAllDone();
   }
 
   function handleWordGuess(p, m) {
@@ -620,7 +637,7 @@
     list().forEach(function (p) {
       p.lastResult = { t: "result", idx: game.idx, type: q.type, grade: p._grade, pts: p.lastGain, score: p.score,
         rank: rankOf(p.pid), of: total, streak: p.streak, correctText: correctText, yours: p._yours, note: p._note,
-        last: game.idx === game.questions.length - 1 };
+        last: game.idx === game.questions.length - 1, sdNext: !!game.sdOn };
       send(p, p.lastResult);
     });
     Sound.chime();
@@ -665,14 +682,14 @@
         '<div class="wordboard" id="wboard" style="margin-top:1em"></div>';
     }
     if (q.explain) html += '<div class="explain slideup">💡 ' + esc(q.explain) + "</div>";
-    html += '<div class="nextbar"><button class="btn big" id="primary">' + (last ? "Final results 🏆" : "Next question ▶") + "</button></div>";
+    html += '<div class="nextbar"><button class="btn big" id="primary">' + (last ? (game.sdOn ? "Sudden Death 💀" : "Final results 🏆") : "Next question ▶") + "</button></div>";
 
     // keep the old leaderboard order for the FLIP animation
     var prevOrder = captureLB();
     stageWithSide(html);
     if (q.type === "word") renderWordBoard();
     renderLB({ gains: true, prev: prevOrder, from: true });
-    $("#primary").onclick = function () { last ? showFinal() : nextQuestion(); };
+    $("#primary").onclick = function () { last ? (game.sdOn ? startSuddenDeath() : showFinal()) : nextQuestion(); };
     setTimeout(function () {
       Array.prototype.forEach.call(document.querySelectorAll(".numline .dot"), function (d) { d.style.left = d.dataset.left + "%"; });
     }, 80);
@@ -692,7 +709,7 @@
       var answered = opts.answered && q && (q.type === "word" ? game.words[p.pid] && game.words[p.pid].done : game.answers && game.answers[p.pid]);
       return '<span class="rk">' + rankOf(p.pid) + '</span><span class="av">' + AVATARS.svg(p.avatar) + '</span><span class="nm">' + esc(p.name) +
         (p.streak >= 2 ? ' <span class="streak">🔥' + p.streak + "</span>" : "") + "</span>" +
-        (opts.gains && p.lastGain ? '<span class="gain">+' + p.lastGain + "</span>" : "") +
+        (opts.gains && p.lastGain ? '<span class="gain' + (p.lastGain < 0 ? " neg" : "") + '">' + (p.lastGain > 0 ? "+" : "") + p.lastGain + "</span>" : "") +
         (answered ? '<span class="ok">✓</span>' : "") +
         '<span class="sc">' + p.score.toLocaleString() + "</span>";
     };
@@ -717,6 +734,198 @@
     $("#lbmore").textContent = r.length > show.length ? "+ " + (r.length - show.length) + " more" : "";
     if (!r.length) ol.innerHTML = '<div style="text-align:center;padding:1em 0">' + AVATARS.parade(3) + '<div class="hint" style="color:var(--muted)">No players yet</div></div>';
     lastLBOrder = r.map(function (p) { return p.pid; });
+  }
+
+
+  /* ------------------------------------------------------------ SUDDEN DEATH */
+  var SD_SECS = C.suddenDeathSeconds || 60, SD_FINISH = C.suddenDeathFinish || 10;
+  var COMBINE_COLORS = ["#e5484d", "#2f7cf6", "#22a861", "#f2a516", "#8e5cf6", "#ff7a2f", "#14b8a6", "#ec4899"];
+  function sdPool() {
+    var p = (window.SUDDEN_DEATH_POOL || []).slice();
+    if (p.length < 20) p = p.concat(QUESTION_POOL.filter(function (q) { return q.type === "mc" || q.type === "tf"; }));
+    return p;
+  }
+  function sdEnsure(p) {
+    var s = game.sd.players[p.pid];
+    if (!s) {
+      var n = sdPool().length, order = [];
+      for (var i = 0; i < n; i++) order.push(i);
+      s = game.sd.players[p.pid] = { progress: 0, correct: 0, wrong: 0, gain: 0, order: U.shuffle(order), pos: 0, cur: null, done: false, place: 0,
+        color: COMBINE_COLORS[Object.keys(game.sd.players).length % COMBINE_COLORS.length] };
+    }
+    return s;
+  }
+  function startSuddenDeath() {
+    stopTick();
+    var now = Date.now();
+    game.phase = "sdintro";
+    game.sd = { players: {}, finishCount: 0, startAt: now + 4000, endAt: now + 4000 + SD_SECS * 1000, qid: 0 };
+    list().forEach(function (p) { sdEnsure(p); p.lastGain = 0; });
+    broadcast({ t: "sdintro", ms: 4000, secs: SD_SECS, finish: SD_FINISH });
+    renderSD();
+    Sound.fanfare();
+    var lastSec = null;
+    tickTimer = setInterval(function () {
+      var now = Date.now(), clock = $("#sdclock");
+      if (game.phase === "sdintro") {
+        if (clock) clock.textContent = "Starting in " + Math.ceil((game.sd.startAt - now) / 1000) + "…";
+        if (now >= game.sd.startAt) {
+          game.phase = "sd"; Sound.go();
+          list().forEach(function (p) { sdNextQ(p); });
+        }
+      } else if (game.phase === "sd") {
+        var left = Math.max(0, game.sd.endAt - now), secs = Math.ceil(left / 1000);
+        if (clock) { clock.textContent = Math.floor(secs / 60) + ":" + ("0" + (secs % 60)).slice(-2); clock.classList.toggle("low", secs <= 10); }
+        if (secs !== lastSec && secs <= 5 && secs > 0) Sound.tick();
+        lastSec = secs;
+        if (left <= 0) endSuddenDeath();
+      }
+    }, 100);
+    save();
+  }
+  function sdNextQ(p) {
+    if (!game || game.phase !== "sd") return;
+    var s = sdEnsure(p); if (s.done || s.cur) return;
+    var pool = sdPool(), q = pool[s.order[s.pos % pool.length]]; s.pos++;
+    var cur = { id: ++game.sd.qid, text: q.q };
+    if (q.type === "tf") { cur.options = ["True", "False"]; cur.correct = q.answer ? 0 : 1; cur.colors = ["blue", "red"]; }
+    else {
+      var order = U.shuffle(q.options.map(function (_, i) { return i; }));
+      cur.options = order.map(function (i) { return q.options[i]; }); cur.correct = order.indexOf(q.answer); cur.colors = U.COLORS.slice(0, 4);
+    }
+    s.cur = cur;
+    send(p, { t: "sdq", id: cur.id, text: cur.text, options: cur.options, colors: cur.colors,
+      msLeft: Math.max(0, game.sd.endAt - Date.now()), secs: SD_SECS, progress: s.progress, finish: SD_FINISH });
+  }
+  function sdAnswer(p, m) {
+    if (!game || game.phase !== "sd") return;
+    var s = sdEnsure(p);
+    if (!s.cur || m.id !== s.cur.id || s.done) return;
+    var cur = s.cur; s.cur = null;
+    var ok = Number(m.choice) === cur.correct;
+    if (ok) {
+      s.correct++; s.progress++;
+      if (s.progress >= SD_FINISH) {
+        s.done = true; s.place = ++game.sd.finishCount;
+        var bonus = [500, 300, 200][s.place - 1] || 100; s.bonus = bonus;
+        send(p, { t: "sdr", ok: true, progress: s.progress, finish: SD_FINISH });
+        send(p, { t: "sddone", place: s.place, bonus: bonus });
+        Sound.chime();
+        var allDone = onlineList().every(function (q) { return sdEnsure(q).done; });
+        if (allDone) setTimeout(function () { if (game.phase === "sd") endSuddenDeath(); }, 1500);
+      } else {
+        send(p, { t: "sdr", ok: true, progress: s.progress, finish: SD_FINISH });
+        setTimeout(function () { sdNextQ(p); }, 450);
+      }
+    } else {
+      s.wrong++; s.progress = Math.max(0, s.progress - 1);
+      send(p, { t: "sdr", ok: false, progress: s.progress, finish: SD_FINISH, correctText: cur.options[cur.correct] });
+      setTimeout(function () { sdNextQ(p); }, 1600);   // sputter penalty
+    }
+    sdMove(p.pid, ok);
+  }
+
+  function combineSvg(p, color) {
+    var av = AVATARS.inner(p.avatar);
+    return '<svg class="combine-svg" viewBox="0 0 200 110" aria-hidden="true">' +
+      '<path d="M66 24 L12 6" stroke="#2b2140" stroke-width="7" stroke-linecap="round"/>' +
+      '<path d="M66 24 L12 6" stroke="' + color + '" stroke-width="3.5" stroke-linecap="round"/>' +
+      '<rect x="92" y="2" width="7" height="20" rx="2" fill="#2b2140"/>' +
+      '<rect x="48" y="18" width="54" height="22" rx="5" fill="#ffffff" fill-opacity=".55" stroke="#2b2140" stroke-width="3"/>' +
+      '<rect x="36" y="34" width="122" height="50" rx="10" fill="' + color + '" stroke="#2b2140" stroke-width="3.5"/>' +
+      '<rect x="44" y="44" width="36" height="7" rx="3" fill="#fff" opacity=".35"/>' +
+      '<rect x="110" y="6" width="46" height="44" rx="8" fill="#d9f2ff" stroke="#2b2140" stroke-width="3.5"/>' +
+      '<svg x="113" y="9" width="40" height="40" viewBox="0 0 100 100">' + av + '</svg>' +
+      '<rect x="156" y="64" width="40" height="26" rx="4" fill="#f2c94c" stroke="#2b2140" stroke-width="3.5"/>' +
+      '<g class="reel"><circle cx="176" cy="58" r="15" fill="none" stroke="#2b2140" stroke-width="3"/>' +
+        '<path d="M176 43 V73 M161 58 H191 M165 47 L187 69 M187 47 L165 69" stroke="#2b2140" stroke-width="2.5"/></g>' +
+      '<g class="wheel w-back"><circle cx="62" cy="88" r="14" fill="#3b3350" stroke="#2b2140" stroke-width="3"/><circle cx="62" cy="88" r="5" fill="#cfcfd8"/><path d="M62 76 V100 M50 88 H74" stroke="#cfcfd8" stroke-width="2"/></g>' +
+      '<g class="wheel w-front"><circle cx="128" cy="84" r="22" fill="#3b3350" stroke="#2b2140" stroke-width="3"/><circle cx="128" cy="84" r="8" fill="#cfcfd8"/><path d="M128 64 V104 M108 84 H148 M114 70 L142 98 M142 70 L114 98" stroke="#cfcfd8" stroke-width="2"/></g>' +
+      "</svg>";
+  }
+  var sdLanes = {};
+  function sdFieldHtml() {
+    var ps = list().sort(function (a, b) { return a.joinedAt - b.joinedAt; });
+    return ps.map(function (p) {
+      var s = sdEnsure(p);
+      return '<div class="lane' + (s.done ? " done" : "") + '" data-pid="' + esc(p.pid) + '" style="--p:' + (s.progress / SD_FINISH) + ';--cc:' + s.color + '">' +
+        '<div class="cut"></div><div class="finish"></div>' +
+        '<div class="lname"><span class="ln">' + esc(p.name) + '</span><b class="lscore">' + (s.place ? "🏁 #" + s.place : s.progress + "/" + SD_FINISH) + "</b></div>" +
+        '<div class="combine">' + combineSvg(p, s.color) + '<div class="smoke"></div></div></div>';
+    }).join("");
+  }
+  function renderSDField() {
+    var f = $("#field"); if (!f) return;
+    f.innerHTML = sdFieldHtml();
+    var n = Math.max(1, list().length);
+    var lh = Math.max(22, Math.min(110, (f.clientHeight - 4) / n - 3));
+    f.style.setProperty("--lh", lh + "px");
+    sdLanes = {};
+    Array.prototype.forEach.call(f.children, function (el) { sdLanes[el.dataset.pid] = el; });
+  }
+  function renderSD() {
+    stage.innerHTML = '<div class="main sdmain">' +
+      '<div class="sdhead"><div class="sdtitle">💀 Sudden Death</div><div class="sdclock" id="sdclock"></div>' +
+      '<div class="sdhint">Right answer = drive forward · Wrong answer = sputter back<br>First to the 🏁 wins a bonus!</div></div>' +
+      '<div class="field" id="field"></div>' +
+      '<div class="nextbar"><button class="btn ghost" id="primary">End Sudden Death ⏹</button></div></div>';
+    renderSDField();
+    $("#primary").onclick = endSuddenDeath;
+  }
+  function sdMove(pid, ok) {
+    var el = sdLanes[pid]; if (!el) return;
+    var s = game.sd.players[pid];
+    el.style.setProperty("--p", s.progress / SD_FINISH);
+    el.querySelector(".lscore").textContent = s.done ? "🏁 #" + s.place : s.progress + "/" + SD_FINISH;
+    var c = el.querySelector(".combine");
+    c.classList.remove("go", "sputter"); void c.offsetWidth;
+    c.classList.add(ok ? "go" : "sputter");
+    if (!ok) {
+      var sm = el.querySelector(".smoke");
+      for (var i = 0; i < 5; i++) {
+        var puff = document.createElement("i");
+        puff.style.setProperty("--dx", (Math.random() * 30 - 22).toFixed(0) + "px");
+        puff.style.animationDelay = (i * 0.12) + "s";
+        sm.appendChild(puff);
+        setTimeout(function (x) { return function () { x.remove(); }; }(puff), 1800);
+      }
+      Sound.beep(110, 0.25, "sawtooth", 0.05); Sound.beep(90, 0.3, "sawtooth", 0.05, 0.15);
+    }
+    if (s.done) el.classList.add("done");
+  }
+
+  function endSuddenDeath() {
+    if (!game || (game.phase !== "sd" && game.phase !== "sdintro")) return;
+    stopTick();
+    game.phase = "sdreveal";
+    var total = list().length;
+    list().forEach(function (p) {
+      var s = sdEnsure(p);
+      s.gain = s.progress * 100 + (s.bonus || 0);   // points follow the race: 100 per row + finish bonus
+      p.score += s.gain; p.lastGain = s.gain;
+    });
+    list().forEach(function (p) {
+      var s = sdEnsure(p);
+      p.lastResult = { t: "result", type: "sd", grade: s.progress > 0 ? "good" : s.correct + s.wrong ? "bad" : "none", pts: p.lastGain, score: p.score,
+        rank: rankOf(p.pid), of: total, streak: 0, correctText: "", place: s.place,
+        note: s.correct + " right · " + s.wrong + " wrong" + (s.place ? " · 🏁 finished #" + s.place : ""), last: true };
+      send(p, p.lastResult);
+    });
+    Sound.chime();
+    var prevOrder = captureLB();
+    var ranked = list().map(function (p) { return { p: p, s: game.sd.players[p.pid] }; })
+      .sort(function (a, b) { return (a.s.place || 99) - (b.s.place || 99) || b.s.progress - a.s.progress || b.s.correct - a.s.correct; });
+    stageWithSide('<div class="sdhead"><div class="sdtitle">💀 Sudden Death: results</div></div>' +
+      '<div class="field frozen" id="field"></div>' +
+      '<div class="closest">' + ranked.slice(0, 5).map(function (r, i) {
+        return '<div class="ptag pop" style="animation-delay:' + (0.3 + i * 0.12) + 's"><span class="av">' + AVATARS.svg(r.p.avatar) + "</span>" + (i + 1) + ". " + esc(r.p.name) +
+          "<em>" + (r.s.place ? "🏁 " : r.s.progress + "/" + SD_FINISH + " ") + "+" + r.p.lastGain + "</em></div>";
+      }).join("") + "</div>" +
+      '<div class="nextbar"><button class="btn big" id="primary">Final results 🏆</button></div>');
+    renderSDField();
+    renderLB({ gains: true, prev: prevOrder, from: true });
+    $("#primary").onclick = showFinal;
+    save();
   }
 
   /* ------------------------------------------------------------ final */
@@ -795,7 +1004,8 @@
     openRoom(saved.code, 0, function () {
       if (saved.game && saved.game.phase !== "lobby" && saved.game.phase !== "final" && saved.game.questions) {
         game = { gid: saved.game.gid, questions: saved.game.questions, idx: saved.game.idx, phase: "standings", answers: {}, words: {} };
-        if (game.phase === "standings" && saved.game.phase !== "reveal") game.idx = Math.max(-1, game.idx - 1); // replay interrupted question
+        if (saved.game.phase === "ready" || saved.game.phase === "question") game.idx = Math.max(-1, game.idx - 1); // replay interrupted question
+        else if (/^sd/.test(saved.game.phase)) game.idx = game.questions.length - 1; // sudden death interrupted: continue to final
         updateJoinChip(); renderStandings();
       } else renderLobby();
     });

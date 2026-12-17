@@ -11,6 +11,9 @@ window.GAME_CONFIG = {
   wordSeconds: 90,            // time for the Word Market (Wordle-style) round
   wordRoundOn: true,          // include a Word Market round by default
   maxGuesses: 6,              // guesses allowed in Word Market
+  suddenDeathOn: false,       // offer the Sudden Death finale by default
+  suddenDeathSeconds: 60,     // length of Sudden Death
+  suddenDeathFinish: 10,      // net correct answers needed to reach the finish line
 
   /* Unique prefix so your rooms never collide with other people's games.
      Changing it is fine; just keep it letters/numbers/dashes. */
